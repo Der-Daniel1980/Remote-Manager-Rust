@@ -101,8 +101,9 @@ Name nicht leer.
   öffentlichen Schlüssel, sonst leer. `--key-file` wird wie angegeben gespeichert (nicht gelesen, nicht geprüft).
 - **`--password-stdin`:** UTF-8, erste Zeile, höchstens 4096 Bytes, ein BOM wird entfernt. Ohne die Option wird stdin
   nicht gelesen.
-- **Sicherungen:** fällt eine automatische Sicherung in dieselbe Sekunde wie die vorige, bleibt die vorhandene stehen
-  (sie enthält den älteren Stand). `backup` wartet stattdessen auf eine freie Sekunde.
+- **Sicherungen:** jede Änderung bekommt ihre eigene, mit dem Stand direkt davor. Gibt es aus derselben Sekunde schon
+  eine, wartet die CLI auf die nächste Sekunde – ohne dabei die Schreibsperre zu halten. Viele Änderungen direkt
+  hintereinander brauchen also etwa eine Sekunde je Stück. `backup` wartet ebenso auf eine freie Sekunde.
 - **JSON:** Umlaute als UTF-8. `list connections` in der Reihenfolge des Tresors, `list folders` sortiert wie im Baum.
 - **Texte** werden gespeichert wie angegeben; nur der Host wird von Leerzeichen am Rand befreit und der Ordner
   normalisiert. Fehlermeldungen wiederholen keine Angaben des Aufrufs (auch nicht den gesuchten Namen).

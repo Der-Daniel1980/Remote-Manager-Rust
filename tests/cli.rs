@@ -401,6 +401,37 @@ fn selection_and_errors() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Schnelle Änderungen hintereinander und gleichzeitig: jede bekommt ihre eigene Sicherung mit dem Stand direkt davor
+#[test]
+fn every_change_has_its_own_backup() {
+    let (dir, vault, window, _) = new_vault("quick");
+    let add = |name: &str| PathBuf::from(text(&ok(&vault, &["add", "connection", "--type", "ssh", "--name", name, "--host", "h"])["backup"]));
+
+    let mut expected: Vec<String> = Vec::new();
+    let mut files = Vec::new();
+    for name in ["eins", "zwei", "drei"] {
+        let file = add(name);
+        assert_eq!(names_in(&window, &file), expected, "Stand direkt vor „{name}“");
+        files.push(file);
+        expected.push(name.into());
+    }
+
+    // gleichzeitig: die Sicherungen enthalten 3, 4 und 5 Verbindungen, keine Änderung geht verloren
+    let parallel: Vec<PathBuf> = std::thread::scope(|s| {
+        let running: Vec<_> = ["vier", "fünf", "sechs"].into_iter().map(|name| s.spawn(move || add(name))).collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let mut counts: Vec<usize> = parallel.iter().map(|f| names_in(&window, f).len()).collect();
+    counts.sort();
+    assert_eq!(counts, [3, 4, 5]);
+    files.extend(parallel);
+    files.sort();
+    files.dedup();
+    assert_eq!(files.len(), 6);
+    assert_eq!(names_in(&window, &vault).len(), 6);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Fenster (der entsperrte Tresor) und Kommandozeile schreiben abwechselnd – nichts geht verloren
 #[test]
 fn window_and_cli_write_together() {

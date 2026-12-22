@@ -578,10 +578,10 @@ fn read_line(stdin: &mut dyn Read) -> Result<String, Fail> {
 /// Ändern unter der Schreibsperre: Stand der Datei hereinholen, `apply` (prüft und ändert), Sicherung der Datei, wie sie
 /// noch auf der Platte liegt, schreiben. Scheitert `apply`, entsteht weder eine Sicherung noch wird geschrieben.
 fn change(vault: &mut Vault, apply: impl FnOnce(&mut VaultData) -> Result<Fields, Fail>) -> Result<Fields, Fail> {
-    let lock = vault.lock_write()?;
+    let (lock, backup) = vault.lock_for_cli_backup()?;
     vault.refresh_locked(&lock)?;
     let mut fields = apply(&mut vault.data)?;
-    let backup = vault.cli_backup(&lock)?;
+    vault.cli_backup(&lock, &backup)?;
     vault.save_locked(&lock)?;
     fields.push(("backup", J::path(&backup)));
     Ok(fields)

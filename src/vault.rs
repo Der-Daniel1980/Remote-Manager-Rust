@@ -586,14 +586,10 @@ impl Vault {
 
     /// Sicherung vor einer Änderung über die Kommandozeile (docs/AUTOMATION.md §2):
     /// `Sicherungen/<tresorname>-cli-<JJJJMMTT-HHMMSS>.rmv`, die 20 neuesten bleiben. Kopiert wird die Datei, wie sie
-    /// unter der Schreibsperre auf der Platte liegt. Gibt es aus derselben Sekunde schon eine, bleibt sie stehen – sie
-    /// enthält den älteren Stand, also auch den vor dieser Änderung.
-    pub fn cli_backup(&self, _lock: &WriteLock) -> Result<PathBuf, VaultError> {
+    /// unter der Schreibsperre auf der Platte liegt; Sperre und Ziel kommen von `lock_for_cli_backup`.
+    pub fn cli_backup(&self, _lock: &WriteLock, target: &Path) -> Result<(), VaultError> {
         let (bdir, stem) = (self.prepare_backup_dir()?, self.stem());
-        let target = bdir.join(format!("{stem}-cli-{}.rmv", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-        if !target.exists() {
-            self.copy_to(&target)?;
-        }
+        self.copy_to(target)?;
         if let Ok(rd) = std::fs::read_dir(&bdir) {
             let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| Self::is_stamped_backup(&stem, "-cli-", p)).collect();
             files.sort();
@@ -602,7 +598,23 @@ impl Vault {
                 let _ = std::fs::remove_file(old);
             }
         }
-        Ok(target)
+        Ok(())
+    }
+
+    /// Schreibsperre für eine Änderung über die Kommandozeile, dazu das freie Ziel für deren Sicherung. Gibt es aus dieser
+    /// Sekunde schon eine, wartet der Aufruf auf die nächste – ohne die Sperre zu halten, damit das Fenster und andere
+    /// Schreiber derweil weiterkommen. Das Ziel bleibt frei, solange die Sperre gehalten wird.
+    pub fn lock_for_cli_backup(&self) -> Result<(WriteLock, PathBuf), VaultError> {
+        loop {
+            let lock = self.lock_write()?;
+            let now = chrono::Local::now();
+            let target = self.backup_dir().join(format!("{}-cli-{}.rmv", self.stem(), now.format("%Y%m%d-%H%M%S")));
+            if !target.exists() {
+                return Ok((lock, target));
+            }
+            drop(lock);
+            std::thread::sleep(std::time::Duration::from_millis(1000 - u64::from(now.timestamp_subsec_millis()).min(999)));
+        }
     }
 
     /// Kopie auf Wunsch (Befehl „backup“/„export“): `Sicherungen/<tresorname>-<JJJJMMTT-HHMMSS>.rmv`. Sie wird nie
@@ -993,8 +1005,8 @@ mod tests {
             std::fs::write(bdir.join(other), "alt").unwrap();
         }
         let count = |infix: &str| std::fs::read_dir(&bdir).unwrap().flatten().filter(|e| Vault::is_stamped_backup("t", infix, &e.path())).count();
-        let lock = a.lock_write().unwrap();
-        let auto = a.cli_backup(&lock).unwrap();
+        let (lock, auto) = a.lock_for_cli_backup().unwrap();
+        a.cli_backup(&lock, &auto).unwrap();
         assert!(Vault::is_stamped_backup("t", "-cli-", &auto) && auto.exists());
         assert_eq!(std::fs::read_to_string(&auto).unwrap(), std::fs::read_to_string(&a.path).unwrap(), "Kopie der Datei");
         assert_eq!(count("-cli-"), 20);
